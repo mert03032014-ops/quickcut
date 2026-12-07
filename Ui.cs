@@ -234,7 +234,7 @@ static class Ui
         { "Kaydedilemedi.\n\n", "Could not save.\n\n" },
         { "   |   seçili: ", "   |   selected: " },
         { "   |   kırpılmış: ", "   |   cropped: " },
-        { "FFmpeg bulunamadı. ffmpeg.exe dosyasını HizliVideo.exe\'nin yanına koy.\n\nİndirme: https://www.gyan.dev/ffmpeg/builds/ (ffmpeg-release-essentials.zip → bin\ffmpeg.exe)", "FFmpeg not found. Put ffmpeg.exe next to HizliVideo.exe.\n\nDownload: https://www.gyan.dev/ffmpeg/builds/ (ffmpeg-release-essentials.zip → bin\ffmpeg.exe)" }
+        { "FFmpeg bulunamadı. ffmpeg.exe dosyasını QuickCut.exe'nin yanına koy.\n\nİndirme: https://www.gyan.dev/ffmpeg/builds/ (ffmpeg-release-essentials.zip → bin\\ffmpeg.exe)", "FFmpeg not found. Put ffmpeg.exe next to QuickCut.exe.\n\nDownload: https://www.gyan.dev/ffmpeg/builds/ (ffmpeg-release-essentials.zip → bin\\ffmpeg.exe)" }
     };
     public static string T(string tr) { string en; return TR || !EN.TryGetValue(tr, out en) ? tr : en; }
 

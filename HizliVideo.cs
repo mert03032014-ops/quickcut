@@ -168,7 +168,7 @@ class HizliVideo : Form
     }
     void OpenFile(string p)
     {
-        if (ffmpeg == null) { MessageBox.Show(this, "FFmpeg bulunamadı. ffmpeg.exe dosyasını HizliVideo.exe'nin yanına koy.\n\nİndirme: https://www.gyan.dev/ffmpeg/builds/ (ffmpeg-release-essentials.zip → bin\\ffmpeg.exe)", Ui.T("Hızlı Video")); return; }
+        if (ffmpeg == null) { MessageBox.Show(this, Ui.T("FFmpeg bulunamadı. ffmpeg.exe dosyasını QuickCut.exe'nin yanına koy.\n\nİndirme: https://www.gyan.dev/ffmpeg/builds/ (ffmpeg-release-essentials.zip → bin\\ffmpeg.exe)"),Ui.T("Hızlı Video")); return; }
         if (exporting) return;
         StopPlayer();
         string info;
@@ -396,36 +396,8 @@ class HizliVideo : Form
         { if (d.ShowDialog(this) != DialogResult.OK) return; outPath = d.FileName; }
         if (string.Equals(Path.GetFullPath(outPath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)) { MessageBox.Show(this, Ui.T("Orijinal dosyanın üzerine yazılamaz, başka bir ad seç."), Ui.T("Hızlı Video")); return; }
 
-        double sp = Speed(); string t = text.Text.Trim();
-        bool simple = sp == 1 && !crop.HasValue && t.Length == 0;
-        string args;
-        string ss = a.ToString("0.###", IC), len = (b - a).ToString("0.###", IC);
-        if (simple)
-        {
-            // sadece kesme: yeniden kodlamadan, saniyeler içinde
-            args = "-y -hide_banner -ss " + ss + " -i " + Q(path) + " -t " + len + " -map 0:v:0 " + (muted || !hasAudio ? "-an " : "-map 0:a:0? ") + "-c copy -avoid_negative_ts make_zero -movflags +faststart -progress pipe:1 -nostats " + Q(outPath);
-        }
-        else
-        {
-            var vf = new System.Collections.Generic.List<string>();
-            int oh = vh;
-            if (crop.HasValue) { var c = crop.Value; vf.Add("crop=" + c.Width + ":" + c.Height + ":" + c.X + ":" + c.Y); oh = c.Height; }
-            if (t.Length > 0)
-            {
-                int fs = Math.Max(8, (int)(oh * TextFrac()));
-                string y = posIdx == 0 ? (fs * 1.1).ToString("0", IC) + "-th/2" : posIdx == 1 ? "(h-th)/2" : "h-" + (fs * 1.1).ToString("0", IC) + "-th/2";
-                string font = File.Exists(@"C:\Windows\Fonts\segoeuib.ttf") ? @"C\:/Windows/Fonts/segoeuib.ttf" : @"C\:/Windows/Fonts/arialbd.ttf";
-                string tf = Path.Combine(Path.GetTempPath(), "hizlivideo-yazi.txt");
-                File.WriteAllText(tf, t, new UTF8Encoding(false));
-                vf.Add("drawtext=fontfile='" + font + "':textfile='" + tf.Replace("\\", "/").Replace(":", "\\:") + "':expansion=none:fontsize=" + fs + ":fontcolor=0x" + tcolor.R.ToString("X2") + tcolor.G.ToString("X2") + tcolor.B.ToString("X2") +
-                       ":borderw=" + Math.Max(1, fs / 14) + ":bordercolor=black@0.85:x=(w-tw)/2:y=" + y);
-            }
-            if (sp != 1) vf.Add("setpts=PTS/" + sp.ToString("0.####", IC));
-            vf.Add("format=yuv420p");
-            string af = !muted && hasAudio && sp != 1 ? " -af " + Q(Atempo(sp)) : "";
-            args = "-y -hide_banner -ss " + ss + " -i " + Q(path) + " -t " + len + " -vf " + Q(string.Join(",", vf)) + af +
-                   " -c:v libx264 -preset veryfast -crf 20 " + (muted || !hasAudio ? "-an" : "-c:a aac -b:a 160k") + " -movflags +faststart -progress pipe:1 -nostats " + Q(outPath);
-        }
+        double sp = Speed();
+        string args = BuildArgs(outPath);
 
         exporting = true; SetEnabled(false); prog.Visible = true; prog.Value = 0; Say(Ui.T("Kaydediliyor…"));
         double total = (b - a) / sp;
@@ -449,10 +421,67 @@ class HizliVideo : Form
             {
                 exporting = false; SetEnabled(true); prog.Visible = false;
                 if (code == 0 && File.Exists(outPath)) { Say(Ui.T("Kaydedildi: ") + outPath); }
-                else { Say(Ui.T("Kaydedilemedi")); MessageBox.Show(this, "Kaydedilemedi.\n\n" + err.ToString().Trim().Split('\n').Reverse().Take(6).Reverse().Aggregate("", (x, y) => x + y + "\n"), Ui.T("Hızlı Video")); }
+                else { Say(Ui.T("Kaydedilemedi")); MessageBox.Show(this, Ui.T("Kaydedilemedi.\n\n") + err.ToString().Trim().Split('\n').Reverse().Take(6).Reverse().Aggregate("", (x, y) => x + y + "\n"), Ui.T("Hızlı Video")); }
             }));
         }) { IsBackground = true };
         th.Start();
+    }
+
+    // Başlangıç noktasında (±1 kare) anahtar kare var mı? Sadece anahtar kareleri okur, hızlıdır.
+    bool StartsOnKeyframe(double at)
+    {
+        if (at < 0.02) return true;
+        double from = Math.Max(0, at - 12), tol = 0.6 / fps;
+        try
+        {
+            using (var pr = Run("-hide_banner -skip_frame nokey -ss " + from.ToString("0.###", IC) + " -t " + (at - from + 0.5).ToString("0.###", IC) +
+                                " -i " + Q(path) + " -map 0:v:0 -vf showinfo -f null -", false))
+            {
+                string log = pr.StandardError.ReadToEnd(); pr.WaitForExit();
+                foreach (Match m in Regex.Matches(log, @"pts_time:\s*(-?\d+(?:\.\d+)?)"))
+                    if (Math.Abs(from + double.Parse(m.Groups[1].Value, IC) - at) <= tol) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    // FFmpeg komutu (test edilebilsin diye ayrı)
+    string BuildArgs(string outPath)
+    {
+        double sp = Speed(); string t = text.Text.Trim();
+        // kopyalayarak kesme sadece başlangıç bir anahtar kareye denk geliyorsa tam olur; değilse yeniden kodla
+        bool simple = sp == 1 && !crop.HasValue && t.Length == 0 && StartsOnKeyframe(a);
+        string args;
+        string ss = a.ToString("0.###", IC), len = (b - a).ToString("0.###", IC);
+        // -t girişten önce: hız değişince çıktı kırpılmasın / sonrası karışmasın
+        if (simple)
+        {
+            // sadece kesme: yeniden kodlamadan, saniyeler içinde
+            args = "-y -hide_banner -ss " + ss + " -t " + len + " -i " + Q(path) + " -map 0:v:0 " + (muted || !hasAudio ? "-an " : "-map 0:a:0? ") + "-c copy -avoid_negative_ts make_zero -movflags +faststart -progress pipe:1 -nostats " + Q(outPath);
+        }
+        else
+        {
+            var vf = new System.Collections.Generic.List<string>();
+            int oh = vh;
+            if (crop.HasValue) { var c = crop.Value; vf.Add("crop=" + c.Width + ":" + c.Height + ":" + c.X + ":" + c.Y); oh = c.Height; }
+            if (t.Length > 0)
+            {
+                int fs = Math.Max(8, (int)(oh * TextFrac()));
+                string y = posIdx == 0 ? (fs * 1.1).ToString("0", IC) + "-th/2" : posIdx == 1 ? "(h-th)/2" : "h-" + (fs * 1.1).ToString("0", IC) + "-th/2";
+                string font = File.Exists(@"C:\Windows\Fonts\segoeuib.ttf") ? @"C\:/Windows/Fonts/segoeuib.ttf" : @"C\:/Windows/Fonts/arialbd.ttf";
+                string tf = Path.Combine(Path.GetTempPath(), "hizlivideo-yazi.txt");
+                File.WriteAllText(tf, t, new UTF8Encoding(false));
+                vf.Add("drawtext=fontfile='" + font + "':textfile='" + tf.Replace("\\", "/").Replace(":", "\\:") + "':expansion=none:fontsize=" + fs + ":fontcolor=0x" + tcolor.R.ToString("X2") + tcolor.G.ToString("X2") + tcolor.B.ToString("X2") +
+                       ":borderw=" + Math.Max(1, fs / 14) + ":bordercolor=black@0.85:x=(w-tw)/2:y=" + y);
+            }
+            if (sp != 1) vf.Add("setpts=PTS/" + sp.ToString("0.####", IC));
+            vf.Add("format=yuv420p");
+            string af = !muted && hasAudio && sp != 1 ? " -af " + Q(Atempo(sp)) : "";
+            args = "-y -hide_banner -ss " + ss + " -t " + len + " -i " + Q(path) + " -vf " + Q(string.Join(",", vf)) + af +
+                   " -c:v libx264 -preset veryfast -crf 20 " + (muted || !hasAudio ? "-an" : "-c:a aac -b:a 160k") + " -movflags +faststart -progress pipe:1 -nostats " + Q(outPath);
+        }
+        return args;
     }
 
     // ---------- kısayollar ----------
